@@ -11,6 +11,7 @@ ASTNode *new_node(NodeType type) {
     n->fval = 0.0f;
     n->bval = 0;
     n->line = 0;
+    n->expr_type = -1;
     n->children = NULL;
     n->child_count = 0;
     n->child_capacity = 0;

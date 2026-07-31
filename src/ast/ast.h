@@ -36,6 +36,7 @@ typedef struct ASTNode {
     float fval;        /* float literal value */
     int bval;            /* bool literal value */
     int line;
+    int expr_type;
 
     struct ASTNode **children;
     int child_count;

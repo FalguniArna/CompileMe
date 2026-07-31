@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "ast.h"
+#include "semantic.h"
 
 extern FILE *yyin;
 extern int yyparse(void);
@@ -26,6 +27,14 @@ int main(int argc, char **argv) {
         printf("\nParsing successful. No syntax errors.\n\n");
         printf("=== Abstract Syntax Tree ===\n\n");
         ast_print(program_root, 0);
+
+        printf("\n=== Semantic Analysis ===\n\n");
+        int sem_errors = analyze_program(program_root);
+        if (sem_errors == 0) {
+            printf("No semantic errors found.\n");
+        } else {
+            printf("\n%d semantic error(s) found.\n", sem_errors);
+        }
     } else {
         printf("\nParsing failed due to syntax errors.\n");
     }
