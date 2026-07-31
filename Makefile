@@ -1,10 +1,13 @@
 CC = gcc
-CFLAGS = -Wall -Isrc/ast -Isrc/semantic
+CFLAGS = -Wall -Isrc/ast -Isrc/semantic -Isrc/codegen
+
+SRCS = build/y.tab.c build/lex.yy.c src/ast/ast.c src/semantic/symbol_table.c src/semantic/semantic.c \
+       src/codegen/tac.c src/codegen/optimizer.c src/codegen/targetgen.c src/main.c
 
 all: compiler
 
-compiler: build/y.tab.c build/lex.yy.c src/ast/ast.c src/semantic/symbol_table.c src/semantic/semantic.c src/main.c
-	$(CC) $(CFLAGS) -o compiler build/y.tab.c build/lex.yy.c src/ast/ast.c src/semantic/symbol_table.c src/semantic/semantic.c src/main.c
+compiler: build/y.tab.c build/lex.yy.c
+	$(CC) $(CFLAGS) -o compiler $(SRCS)
 
 build/y.tab.c: src/parser/parser.y
 	mkdir -p build
