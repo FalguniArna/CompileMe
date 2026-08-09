@@ -42,19 +42,19 @@ int main(int argc, char **argv) {
 
     if (result == 0) {
         printf("\nParsing successful. No syntax errors.\n\n");
-        printf("=== Abstract Syntax Tree ===\n\n");
+        printf("=== Abstract Syntax Tree ===\n");
         ast_print(program_root, 0);
 
-        printf("\n=== Semantic Analysis ===\n\n");
+        printf("\n=== Semantic Analysis ===\n");
         int sem_errors = analyze_program(program_root);
         if (sem_errors == 0) {
             printf("No semantic errors found.\n");
 
-            printf("\n=== Intermediate Code (Three Address Code) ===\n\n");
+            printf("\n=== Intermediate Code (Three Address Code) ===\n");
             TACInstr *tac = generate_tac(program_root);
             tac_print(tac);
 
-            printf("\n=== Optimized Intermediate Code ===\n\n");
+            printf("\n=== Optimized Intermediate Code ===\n");
             TACInstr *optimized = optimize_tac(tac);
             tac_print(optimized);
 
