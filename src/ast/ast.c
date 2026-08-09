@@ -58,6 +58,13 @@ static const char *node_type_name(NodeType t) {
         case NODE_BOOL_LIT: return "BoolLit";
         case NODE_ID: return "Id";
         case NODE_CALL: return "Call";
+        case NODE_STRING_LIT: return "StringLit";
+        case NODE_SCAN: return "Scan";
+        case NODE_COUT: return "Cout";
+        case NODE_CIN: return "Cin";
+        case NODE_ENDL: return "Endl";
+        case NODE_USING: return "UsingNamespace";
+        case NODE_DECL_LIST: return "DeclList";
         default: return "Unknown";
     }
 }

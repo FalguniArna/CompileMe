@@ -21,13 +21,21 @@ typedef enum {
     NODE_FLOAT_LIT,
     NODE_BOOL_LIT,
     NODE_ID,
-    NODE_CALL
+    NODE_CALL,
+    NODE_STRING_LIT,
+    NODE_SCAN,
+    NODE_COUT,
+    NODE_CIN,
+    NODE_ENDL,
+    NODE_USING,
+    NODE_DECL_LIST
 } NodeType;
 
 #define TYPE_INT   0
 #define TYPE_FLOAT 1
 #define TYPE_BOOL  2
 #define TYPE_VOID  3
+#define TYPE_STRING 4
 
 typedef struct ASTNode {
     NodeType type;
