@@ -124,6 +124,32 @@ static void gen_stmt(ASTNode *node) {
             emit(NULL, "label", Lend, NULL);
             break;
         }
+        case NODE_DECL_LIST:
+            for (int i = 0; i < node->child_count; i++) gen_stmt(node->children[i]);
+            break;
+
+        case NODE_COUT: {
+            for (int i = 0; i < node->child_count; i++) {
+                ASTNode *item = node->children[i];
+                if (item->type == NODE_STRING_LIT) {
+                    char buf[600];
+                    snprintf(buf, sizeof(buf), "\"%s\"", item->name);
+                    emit(NULL, "print", strdup(buf), NULL);
+                } else if (item->type == NODE_ENDL) {
+                    emit(NULL, "print", strdup("\"\\n\""), NULL);
+                } else {
+                    char *place = gen_expr(item);
+                    emit(NULL, "print", place, NULL);
+                }
+            }
+            break;
+        }
+        case NODE_CIN: {
+            for (int i = 0; i < node->child_count; i++) {
+                emit(strdup(node->children[i]->name), "read", NULL, NULL);
+            }
+            break;
+        }
         case NODE_PRINT: {
             char *place = gen_expr(node->children[0]);
             emit(NULL, "print", place, NULL);
@@ -143,6 +169,7 @@ TACInstr *generate_tac(ASTNode *root) {
     head = tail = NULL; temp_count = 0; label_count = 0;
     for (int i = 0; i < root->child_count; i++) {
         ASTNode *fn = root->children[i];
+        if (fn->type != NODE_FUNC) continue;
         emit(NULL, "func_begin", strdup(fn->name), NULL);
         gen_block(fn->children[1]);
         emit(NULL, "func_end", strdup(fn->name), NULL);
@@ -160,6 +187,7 @@ void tac_print(TACInstr *h) {
         else if (!strcmp(i->op, "param")) printf("    param %s\n", i->arg1);
         else if (!strcmp(i->op, "call")) printf("    %s = call %s, %s\n", i->result, i->arg1, i->arg2);
         else if (!strcmp(i->op, "print")) printf("    print %s\n", i->arg1);
+        else if (!strcmp(i->op, "read")) printf("    read %s\n", i->result);
         else if (!strcmp(i->op, "return")) { if (i->arg1) printf("    return %s\n", i->arg1); else printf("    return\n"); }
         else if (!strcmp(i->op, "=")) printf("    %s = %s\n", i->result, i->arg1);
         else if (!strcmp(i->op, "!") || !strcmp(i->op, "uminus")) printf("    %s = %s %s\n", i->result, i->op, i->arg1);
