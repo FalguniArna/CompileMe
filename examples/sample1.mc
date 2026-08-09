@@ -1,25 +1,11 @@
-int square(int x) {
-    return x * x;
-}
-
 int main() {
-    int i;
-    int result;
-    i = 1;
-
-    while (i <= 5) {
-        result = square(i);
-        print result;
-        i = i + 1;
+    int age;
+    printf("Enter your age:");
+    scanf(age);
+    if (age >= 18) {
+        printf("You are an adult.");
+    } else {
+        printf("You are a minor.");
     }
-
-    for (int j = 0; j < 3; j = j + 1) {
-        if (j == 1) {
-            print j;
-        } else {
-            print 0;
-        }
-    }
-
     return 0;
 }
