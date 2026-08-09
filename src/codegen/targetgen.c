@@ -32,6 +32,7 @@ void generate_target_code(TACInstr *head) {
         else if (!strcmp(i->op, "param")) printf("    PUSH %s\n", i->arg1);
         else if (!strcmp(i->op, "call")) { printf("    CALL %s\n", i->arg1); printf("    MOV %s, RETVAL\n", i->result); }
         else if (!strcmp(i->op, "print")) printf("    PRINT %s\n", i->arg1);
+        else if (!strcmp(i->op, "read")) printf("    READ %s\n", i->result);
         else if (!strcmp(i->op, "return")) { if (i->arg1) printf("    MOV RETVAL, %s\n", i->arg1); printf("    JMP __func_exit\n"); }
         else if (!strcmp(i->op, "=")) printf("    MOV %s, %s\n", i->result, i->arg1);
         else if (!strcmp(i->op, "!")) printf("    MOV %s, %s\n    NOT %s\n", i->result, i->arg1, i->result);
