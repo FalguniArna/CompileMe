@@ -37,6 +37,11 @@ static char *gen_expr(ASTNode *node) {
         case NODE_INT_LIT: snprintf(buf, sizeof(buf), "%d", node->ival); return strdup(buf);
         case NODE_FLOAT_LIT: snprintf(buf, sizeof(buf), "%g", node->fval); return strdup(buf);
         case NODE_BOOL_LIT: return strdup(node->bval ? "1" : "0");
+        case NODE_STRING_LIT: {
+            char buf[600];
+            snprintf(buf, sizeof(buf), "\"%s\"", node->name);
+            return strdup(buf);
+        }
         case NODE_BINOP: {
             char *l = gen_expr(node->children[0]);
             char *r = gen_expr(node->children[1]);
