@@ -145,3 +145,4 @@ vite.config.ts.timestamp-*
 build/
 compiler.exe
 backend/node_modules/
+*.mc.pp
