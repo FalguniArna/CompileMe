@@ -31,21 +31,26 @@ ASTNode *program_root = NULL;
 %token <bval> BOOL_LIT
 %token <sval> ID
 
-%token INT FLOAT BOOL VOID IF ELSE WHILE FOR RETURN PRINT
+%token INT FLOAT DOUBLE BOOL VOID IF ELSE WHILE FOR RETURN PRINTF SCANF
+%token USING NAMESPACE STD COUT CIN ENDL SHL SHR DCOLON
+%token INCR DECR AMP
+%token <sval> STRING_LIT
 %token PLUS MINUS STAR SLASH PERCENT
 %token LE GE EQ NE LT GT
 %token AND OR NOT
 %token ASSIGN LPAREN RPAREN LBRACE RBRACE SEMI COMMA
 
-%type <node> program function_list function
+%type <node> program top_items top_item function
 %type <node> param_list_opt param_list param
 %type <node> block stmt_list stmt
-%type <node> decl_stmt assign_stmt if_stmt while_stmt for_stmt for_init for_update print_stmt return_stmt expr_stmt
+%type <node> decl_stmt declarator_list declarator assign_stmt if_stmt while_stmt for_stmt for_init for_update print_stmt scan_stmt return_stmt expr_stmt
+%type <node> using_stmt cout_stmt cin_stmt cout_chain cout_item cin_chain ref_list opt_std
+%type <node> incr_stmt
 %type <node> expr
 %type <node> arg_list_opt arg_list
 %type <ival> type_spec
 
-/* Precedence, lowest to highest -- mirrors standard C precedence */
+/* Precedence, lowest to highest */
 %left OR
 %left AND
 %nonassoc EQ NE
@@ -57,16 +62,21 @@ ASTNode *program_root = NULL;
 %%
 
 program:
-      function_list {
+      top_items {
           program_root = new_node(NODE_PROGRAM);
           for (int i = 0; i < $1->child_count; i++) add_child(program_root, $1->children[i]);
           $$ = program_root;
       }
     ;
 
-function_list:
-      function              { $$ = new_node(NODE_PROGRAM); add_child($$, $1); }
-    | function_list function { add_child($1, $2); $$ = $1; }
+top_items:
+      top_item             { $$ = new_node(NODE_PROGRAM); add_child($$, $1); }
+    | top_items top_item    { add_child($1, $2); $$ = $1; }
+    ;
+
+top_item:
+      function     { $$ = $1; }
+    | using_stmt   { $$ = $1; }
     ;
 
 function:
@@ -102,6 +112,7 @@ param:
 type_spec:
       INT   { $$ = TYPE_INT; }
     | FLOAT { $$ = TYPE_FLOAT; }
+    | DOUBLE { $$ = TYPE_FLOAT; }
     | BOOL  { $$ = TYPE_BOOL; }
     | VOID  { $$ = TYPE_VOID; }
     ;
@@ -122,21 +133,37 @@ stmt:
     | while_stmt
     | for_stmt
     | print_stmt
+    | scan_stmt
+    | using_stmt
+    | cout_stmt
+    | cin_stmt
+    | incr_stmt
     | return_stmt
     | expr_stmt
     | block
     ;
 
 decl_stmt:
-      type_spec ID SEMI {
-          ASTNode *d = new_node(NODE_DECL);
-          d->name = $2; d->ival = $1; d->line = line_num;
+      type_spec declarator_list SEMI {
+          ASTNode *list = $2;
+          for (int i = 0; i < list->child_count; i++) list->children[i]->ival = $1;
+          $$ = list;
+      }
+    ;
+
+declarator_list:
+      declarator                       { $$ = new_node(NODE_DECL_LIST); add_child($$, $1); }
+    | declarator_list COMMA declarator  { add_child($1, $3); $$ = $1; }
+    ;
+
+declarator:
+      ID {
+          ASTNode *d = new_node(NODE_DECL); d->name = $1; d->line = line_num;
           $$ = d;
       }
-    | type_spec ID ASSIGN expr SEMI {
-          ASTNode *d = new_node(NODE_DECL);
-          d->name = $2; d->ival = $1; d->line = line_num;
-          add_child(d, $4);
+    | ID ASSIGN expr {
+          ASTNode *d = new_node(NODE_DECL); d->name = $1; d->line = line_num;
+          add_child(d, $3);
           $$ = d;
       }
     ;
@@ -146,6 +173,27 @@ assign_stmt:
           ASTNode *a = new_node(NODE_ASSIGN);
           a->name = $1; a->line = line_num;
           add_child(a, $3);
+          $$ = a;
+      }
+    ;
+
+incr_stmt:
+      ID INCR SEMI {
+          ASTNode *a = new_node(NODE_ASSIGN); a->name = $1; a->line = line_num;
+          ASTNode *bin = new_node(NODE_BINOP); bin->name = strdup("+"); bin->line = line_num;
+          ASTNode *idn = new_node(NODE_ID); idn->name = strdup($1); idn->line = line_num;
+          ASTNode *one = new_node(NODE_INT_LIT); one->ival = 1; one->line = line_num;
+          add_child(bin, idn); add_child(bin, one);
+          add_child(a, bin);
+          $$ = a;
+      }
+    | ID DECR SEMI {
+          ASTNode *a = new_node(NODE_ASSIGN); a->name = $1; a->line = line_num;
+          ASTNode *bin = new_node(NODE_BINOP); bin->name = strdup("-"); bin->line = line_num;
+          ASTNode *idn = new_node(NODE_ID); idn->name = strdup($1); idn->line = line_num;
+          ASTNode *one = new_node(NODE_INT_LIT); one->ival = 1; one->line = line_num;
+          add_child(bin, idn); add_child(bin, one);
+          add_child(a, bin);
           $$ = a;
       }
     ;
@@ -199,14 +247,95 @@ for_update:
           add_child(a, $3);
           $$ = a;
       }
+    | ID INCR {
+          ASTNode *a = new_node(NODE_ASSIGN); a->name = $1; a->line = line_num;
+          ASTNode *bin = new_node(NODE_BINOP); bin->name = strdup("+"); bin->line = line_num;
+          ASTNode *idn = new_node(NODE_ID); idn->name = strdup($1); idn->line = line_num;
+          ASTNode *one = new_node(NODE_INT_LIT); one->ival = 1; one->line = line_num;
+          add_child(bin, idn); add_child(bin, one);
+          add_child(a, bin);
+          $$ = a;
+      }
+    | ID DECR {
+          ASTNode *a = new_node(NODE_ASSIGN); a->name = $1; a->line = line_num;
+          ASTNode *bin = new_node(NODE_BINOP); bin->name = strdup("-"); bin->line = line_num;
+          ASTNode *idn = new_node(NODE_ID); idn->name = strdup($1); idn->line = line_num;
+          ASTNode *one = new_node(NODE_INT_LIT); one->ival = 1; one->line = line_num;
+          add_child(bin, idn); add_child(bin, one);
+          add_child(a, bin);
+          $$ = a;
+      }
     ;
 
 print_stmt:
-      PRINT expr SEMI {
+      PRINTF LPAREN STRING_LIT RPAREN SEMI {
           ASTNode *n = new_node(NODE_PRINT); n->line = line_num;
-          add_child(n, $2);
+          ASTNode *fmt = new_node(NODE_STRING_LIT); fmt->name = $3; fmt->line = line_num;
+          add_child(n, fmt);
           $$ = n;
       }
+    | PRINTF LPAREN STRING_LIT COMMA arg_list RPAREN SEMI {
+          ASTNode *n = new_node(NODE_PRINT); n->line = line_num;
+          ASTNode *fmt = new_node(NODE_STRING_LIT); fmt->name = $3; fmt->line = line_num;
+          add_child(n, fmt);
+          for (int i = 0; i < $5->child_count; i++) add_child(n, $5->children[i]);
+          $$ = n;
+      }
+    ;
+
+scan_stmt:
+      SCANF LPAREN STRING_LIT COMMA ref_list RPAREN SEMI {
+          ASTNode *n = new_node(NODE_SCAN); n->line = line_num;
+          ASTNode *fmt = new_node(NODE_STRING_LIT); fmt->name = $3; fmt->line = line_num;
+          add_child(n, fmt);
+          for (int i = 0; i < $5->child_count; i++) add_child(n, $5->children[i]);
+          $$ = n;
+      }
+    ;
+
+ref_list:
+      AMP ID                 { $$ = new_node(NODE_BLOCK); ASTNode *idn = new_node(NODE_ID); idn->name = $2; idn->line = line_num; add_child($$, idn); }
+    | ref_list COMMA AMP ID   { ASTNode *idn = new_node(NODE_ID); idn->name = $4; idn->line = line_num; add_child($1, idn); $$ = $1; }
+    ;
+
+using_stmt:
+      USING NAMESPACE STD SEMI { $$ = new_node(NODE_USING); $$->line = line_num; }
+    ;
+
+opt_std:
+      /* empty */  { $$ = NULL; }
+    | STD DCOLON    { $$ = NULL; }
+    ;
+
+cout_stmt:
+      opt_std COUT cout_chain SEMI {
+          ASTNode *n = new_node(NODE_COUT); n->line = line_num;
+          for (int i = 0; i < $3->child_count; i++) add_child(n, $3->children[i]);
+          $$ = n;
+      }
+    ;
+
+cout_chain:
+      SHL cout_item              { $$ = new_node(NODE_BLOCK); add_child($$, $2); }
+    | cout_chain SHL cout_item   { add_child($1, $3); $$ = $1; }
+    ;
+
+cout_item:
+      expr  { $$ = $1; }
+    | ENDL  { $$ = new_node(NODE_ENDL); $$->line = line_num; }
+    ;
+
+cin_stmt:
+      opt_std CIN cin_chain SEMI {
+          ASTNode *n = new_node(NODE_CIN); n->line = line_num;
+          for (int i = 0; i < $3->child_count; i++) add_child(n, $3->children[i]);
+          $$ = n;
+      }
+    ;
+
+cin_chain:
+      SHR ID               { $$ = new_node(NODE_BLOCK); ASTNode *idn = new_node(NODE_ID); idn->name = $2; idn->line = line_num; add_child($$, idn); }
+    | cin_chain SHR ID      { ASTNode *idn = new_node(NODE_ID); idn->name = $3; idn->line = line_num; add_child($1, idn); $$ = $1; }
     ;
 
 return_stmt:
@@ -256,6 +385,7 @@ expr:
     | INT_LIT   { ASTNode *n = new_node(NODE_INT_LIT);   n->ival = $1;  n->line = line_num; $$ = n; }
     | FLOAT_LIT { ASTNode *n = new_node(NODE_FLOAT_LIT); n->fval = $1;  n->line = line_num; $$ = n; }
     | BOOL_LIT  { ASTNode *n = new_node(NODE_BOOL_LIT);  n->bval = $1;  n->line = line_num; $$ = n; }
+    | STRING_LIT { ASTNode *n = new_node(NODE_STRING_LIT); n->name = $1; n->line = line_num; $$ = n; }
     ;
 
 arg_list_opt:
