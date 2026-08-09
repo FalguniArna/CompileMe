@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>CompileMe</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/clike/clike.min.js"></script>
+<style>
+  body { font-family: sans-serif; background: #1e1e1e; color: #ddd; padding: 20px; }
+  h2 { color: #4ec9b0; margin-bottom: 5px; }
+  .note { color: #999; font-size: 13px; margin-bottom: 12px; }
+  .lang-toggle button, .run-btn {
+    padding: 8px 18px; margin-right: 8px; cursor: pointer;
+    background: #2d2d2d; color: #ccc; border: 1px solid #555; border-radius: 4px; font-size: 14px;
+  }
+  .lang-toggle button.active { background: #007acc; color: #fff; border-color: #007acc; }
+  .run-btn { background: #16825d; color: #fff; border-color: #16825d; margin-top: 12px; font-size: 15px; }
+  .CodeMirror { height: 300px; border: 1px solid #444; font-size: 14px; }
+
+  #terminal {
+    background: #000; color: #0f0; font-family: 'Consolas', monospace; font-size: 14px;
+    padding: 10px; height: 260px; overflow-y: auto; border: 1px solid #444; margin-top: 10px;
+    white-space: pre-wrap;
+  }
+  #terminalInputRow { display: flex; margin-top: 4px; }
+  #terminalInput {
+    flex: 1; background: #111; color: #0f0; font-family: 'Consolas', monospace; font-size: 14px;
+    padding: 8px; border: 1px solid #444;
+  }
+</style>
+</head>
+<body>
+  <h2>CompileMe</h2>
+  <div class="note">I may not have a fancy UI, but I compile my best!</div>
+
+  <div class="lang-toggle">
+    <button id="btnC" class="active" onclick="setLanguage('c')">C</button>
+    <button id="btnCpp" onclick="setLanguage('cpp')">C++</button>
+  </div>
+
+  <div id="editor"></div>
+
+  <button class="run-btn" onclick="runCode()">Run</button>
+  <button class="run-btn" style="background:#a33;border-color:#a33;" onclick="stopRun()">Stop</button>
+  <button class="run-btn" style="background:#555;border-color:#555;" onclick="togglePhases()">Show Compiler Phases</button>
+
+  <h3>Terminal:</h3>
+  <div id="terminal"></div>
+  <div id="terminalInputRow">
+    <input id="terminalInput" placeholder="Type input here and press Enter (only works while program is running)" onkeydown="handleInputKey(event)">
+  </div>
+
+  <div id="phasesPanel" style="display:none; margin-top: 15px;">
+    <h3>Compiler Phases:</h3>
+    <pre id="phasesOutput" style="background:#000; color:#8fd; padding:10px; max-height:400px; overflow-y:auto; border:1px solid #444; white-space:pre-wrap;"></pre>
+  </div>
+
+  <script>
+    const templates = {
+      c: `#include<stdio.h>
+
+int main() {
+
+    printf("I am just a silly compiler.");
+
+    return 0;
+}`,
+      cpp: `#include<bits/stdc++.h>
+using namespace std;
+
+int main() {
+
+    cout << "I am just a silly compiler.";
+
+    return 0;
+}`
+    };
+
+    const cm = CodeMirror(document.getElementById("editor"), {
+      value: templates.c,
+      mode: "text/x-csrc",
+      theme: "dracula",
+      lineNumbers: true,
+      indentUnit: 4,
+      tabSize: 4,
+      autofocus: true
+    });
+
+    let currentLang = "c";
+    let ws = null;
+    let running = false;
+
+    // Streaming split-state: everything before the marker is "phases",
+    // everything after is real program output shown in the terminal.
+    const MARKER = "=== Program Output ===";
+    let preBuffer = "";
+    let phaseDone = false;
+    let phasesText = "";
+
+    function setLanguage(lang) {
+      currentLang = lang;
+      document.getElementById("btnC").classList.toggle("active", lang === "c");
+      document.getElementById("btnCpp").classList.toggle("active", lang === "cpp");
+      cm.setValue(templates[lang]);
+    }
+
+    function appendTerminal(text) {
+      const term = document.getElementById("terminal");
+      term.textContent += text;
+      term.scrollTop = term.scrollHeight;
+    }
+
+    function togglePhases() {
+      const panel = document.getElementById("phasesPanel");
+      const visible = panel.style.display !== "none";
+      panel.style.display = visible ? "none" : "block";
+      document.getElementById("phasesOutput").textContent = phasesText || "(no phase output yet)";
+    }
+
+    function handleOutputChunk(text) {
+      if (phaseDone) {
+        appendTerminal(text);
+        return;
+      }
+      preBuffer += text;
+      const idx = preBuffer.indexOf(MARKER);
+      if (idx !== -1) {
+        phaseDone = true;
+        phasesText = preBuffer.substring(0, idx).trim();
+        const after = preBuffer.substring(idx + MARKER.length).replace(/^\s+/, "");
+        if (after) appendTerminal(after);
+      }
+      // if marker not found yet, stay silent in the terminal -- this is normal,
+      // phases run near-instantly so the wait is brief
+    }
+
+    function connectWS() {
+      return new Promise((resolve, reject) => {
+        const socket = new WebSocket("ws://localhost:5000");
+        socket.onopen = () => resolve(socket);
+        socket.onerror = (e) => reject(e);
+        socket.onmessage = (event) => {
+          const msg = JSON.parse(event.data);
+          if (msg.type === "output") {
+            handleOutputChunk(msg.data);
+          } else if (msg.type === "done") {
+            if (!phaseDone) {
+              // Marker never appeared -- likely a lexical/syntax/semantic error.
+              // Show everything we buffered, since that IS the error report.
+              phasesText = preBuffer;
+              appendTerminal(preBuffer);
+              phaseDone = true;
+            }
+            appendTerminal("\n[Program finished]\n");
+            running = false;
+          }
+        };
+        socket.onclose = () => { running = false; };
+      });
+    }
+
+    async function runCode() {
+      document.getElementById("terminal").textContent = "";
+      document.getElementById("phasesOutput").textContent = "";
+      preBuffer = "";
+      phaseDone = false;
+      phasesText = "";
+      try {
+        if (!ws || ws.readyState !== WebSocket.OPEN) {
+          ws = await connectWS();
+        }
+        running = true;
+        ws.send(JSON.stringify({ type: "run", code: cm.getValue(), language: currentLang }));
+        document.getElementById("terminalInput").focus();
+      } catch (e) {
+        appendTerminal("Could not connect to backend. Is 'node server.js' running?\n");
+      }
+    }
+
+    function stopRun() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "stop" }));
+        appendTerminal("\n[Stopped by user]\n");
+      }
+      running = false;
+    }
+
+    function handleInputKey(e) {
+      if (e.key === "Enter") {
+        const box = document.getElementById("terminalInput");
+        const value = box.value;
+        if (ws && ws.readyState === WebSocket.OPEN && running) {
+          appendTerminal(value + "\n");
+          ws.send(JSON.stringify({ type: "input", value }));
+        }
+        box.value = "";
+      }
+    }
+  </script>
+</body>
+</html>
