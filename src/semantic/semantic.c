@@ -4,6 +4,7 @@
 #include "ast.h"
 #include "semantic.h"
 #include "symbol_table.h"
+extern int g_language_mode;
 
 static int error_count = 0;
 static int current_return_type = TYPE_VOID;
@@ -33,6 +34,7 @@ static int analyze_expr(ASTNode *node) {
         case NODE_INT_LIT:   node->expr_type = TYPE_INT;   return TYPE_INT;
         case NODE_FLOAT_LIT: node->expr_type = TYPE_FLOAT; return TYPE_FLOAT;
         case NODE_BOOL_LIT:  node->expr_type = TYPE_BOOL;  return TYPE_BOOL;
+        case NODE_STRING_LIT: node->expr_type = TYPE_STRING; return TYPE_STRING;
 
         case NODE_ID: {
             Symbol *s = lookup_symbol(node->name);
@@ -130,6 +132,20 @@ static int analyze_expr(ASTNode *node) {
     }
 }
 
+/* Scans a format string and records the expected type for each %specifier found */
+static int format_spec_types(const char *fmt, int *types, int max) {
+    int count = 0;
+    for (int i = 0; fmt[i] && count < max; i++) {
+        if (fmt[i] == '%') {
+            if (fmt[i+1] == 'l' && fmt[i+2] == 'f') { types[count++] = TYPE_FLOAT; i += 2; }
+            else if (fmt[i+1] == 'd') { types[count++] = TYPE_INT;   i += 1; }
+            else if (fmt[i+1] == 'f') { types[count++] = TYPE_FLOAT; i += 1; }
+            else if (fmt[i+1] == 'c') { types[count++] = TYPE_INT;   i += 1; }
+        }
+    }
+    return count;
+}
+
 static void analyze_stmt(ASTNode *node) {
     if (!node) return;
     char buf[256];
@@ -189,7 +205,82 @@ static void analyze_stmt(ASTNode *node) {
             exit_scope();
             break;
         }
-        case NODE_PRINT:     analyze_expr(node->children[0]); break;
+        case NODE_DECL_LIST: {
+            for (int i = 0; i < node->child_count; i++) analyze_stmt(node->children[i]);
+            break;
+        }
+        case NODE_PRINT: {
+            ASTNode *fmtNode = node->children[0];
+            int specTypes[16];
+            int specCount = format_spec_types(fmtNode->name, specTypes, 16);
+            int argCount = node->child_count - 1;
+            if (specCount != argCount) {
+                snprintf(buf, sizeof(buf), "printf format string expects %d argument(s), got %d", specCount, argCount);
+                semantic_error(node->line, buf);
+            }
+            int n = specCount < argCount ? specCount : argCount;
+            for (int i = 0; i < n; i++) {
+                int at = analyze_expr(node->children[i + 1]);
+                int expected = specTypes[i];
+                if (!(at == expected || (is_numeric(at) && is_numeric(expected)))) {
+                    snprintf(buf, sizeof(buf), "printf argument %d: format expects %s, got %s",
+                             i + 1, type_code_to_str(expected), type_code_to_str(at));
+                    semantic_error(node->line, buf);
+                }
+            }
+            for (int i = n; i < argCount; i++) analyze_expr(node->children[i + 1]);
+            break;
+        }
+        case NODE_SCAN: {
+            ASTNode *fmtNode = node->children[0];
+            int specTypes[16];
+            int specCount = format_spec_types(fmtNode->name, specTypes, 16);
+            int varCount = node->child_count - 1;
+            if (specCount != varCount) {
+                snprintf(buf, sizeof(buf), "scanf format string expects %d variable(s), got %d", specCount, varCount);
+                semantic_error(node->line, buf);
+            }
+            int n = specCount < varCount ? specCount : varCount;
+            for (int i = 0; i < varCount; i++) {
+                ASTNode *idNode = node->children[i + 1];
+                Symbol *s = lookup_symbol(idNode->name);
+                if (!s) {
+                    snprintf(buf, sizeof(buf), "scanf into undeclared variable '%s'", idNode->name);
+                    semantic_error(node->line, buf);
+                    continue;
+                }
+                if (i < n) {
+                    int expected = specTypes[i];
+                    if (!(s->type == expected || (is_numeric(s->type) && is_numeric(expected)))) {
+                        snprintf(buf, sizeof(buf), "scanf variable %d ('%s'): format expects %s, variable is %s",
+                                 i + 1, idNode->name, type_code_to_str(expected), type_code_to_str(s->type));
+                        semantic_error(node->line, buf);
+                    }
+                }
+            }
+            break;
+        }
+        case NODE_COUT: {
+            if (!g_language_mode) semantic_error(node->line, "'cout' is not valid in C mode — use printf instead");
+            for (int i = 0; i < node->child_count; i++) {
+                if (node->children[i]->type != NODE_ENDL) analyze_expr(node->children[i]);
+            }
+            break;
+        }
+        case NODE_CIN: {
+            if (!g_language_mode) semantic_error(node->line, "'cin' is not valid in C mode — use scanf instead");
+            for (int i = 0; i < node->child_count; i++) {
+                ASTNode *idNode = node->children[i];
+                if (!lookup_symbol(idNode->name)) {
+                    snprintf(buf, sizeof(buf), "cin into undeclared variable '%s'", idNode->name);
+                    semantic_error(node->line, buf);
+                }
+            }
+            break;
+        }
+        case NODE_USING:
+            if (!g_language_mode) semantic_error(node->line, "'using namespace std' is not valid in C mode");
+            break;
         case NODE_EXPR_STMT: analyze_expr(node->children[0]); break;
         case NODE_RETURN: {
             int rt = node->child_count > 0 ? analyze_expr(node->children[0]) : TYPE_VOID;
@@ -219,6 +310,12 @@ int analyze_program(ASTNode *root) {
     /* Pass 1: register every function signature first, so calls can appear anywhere */
     for (int i = 0; i < root->child_count; i++) {
         ASTNode *fn = root->children[i];
+        if (fn->type != NODE_FUNC) {
+            if (fn->type == NODE_USING && !g_language_mode) {
+                semantic_error(fn->line, "'using namespace std' is not valid in C mode");
+            }
+            continue;
+        }
         ASTNode *params = fn->children[0];
         int *ptypes = malloc(sizeof(int) * (params->child_count > 0 ? params->child_count : 1));
         for (int p = 0; p < params->child_count; p++) ptypes[p] = params->children[p]->ival;
@@ -232,6 +329,7 @@ int analyze_program(ASTNode *root) {
     /* Pass 2: check each function body */
     for (int i = 0; i < root->child_count; i++) {
         ASTNode *fn = root->children[i];
+        if (fn->type != NODE_FUNC) continue;
         ASTNode *params = fn->children[0];
         ASTNode *body = fn->children[1];
 
